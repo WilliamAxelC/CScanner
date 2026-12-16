@@ -4,6 +4,22 @@ All notable changes to CScanner are documented in this file using [Keep a Change
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-16
+
+### Added
+- **Two-Mode OCR (`app/doc/[id]/ocr.tsx`, `src/components/PageOcrReplacementOverlay.tsx`)**: Added **Replace on Image** mode alongside the **Text Editor** mode, allowing users to tap detected text directly on the scanned page to edit or remove blocks in-place and burn replacements cleanly into exported JPEGs and PDFs while strictly respecting redactions.
+- **Mandarin & Multi-Language OCR (`src/services/ocr/languages.ts`, `modules/cscanner-mlkit/`)**: Added 12 OCR language options including Auto (EN + 中文), Mandarin Simplified (`简体中文`), Mandarin Traditional (`繁體中文`), Japanese (`日本語`), Korean (`한국어`), Hindi/Devanagari (`हिन्दी`), English, Spanish, French, German, Indonesian, and Vietnamese across Android Play Services ML Kit v2 and Web `tesseract.js`, plus a `Default OCR Language` setting in Settings.
+- **Direct Save Button (`app/doc/[id].tsx`, `src/services/pdf/shareExport.*.ts`, `CScannerMlkitModule.kt`)**: Added a one-tap `Save` button in the Document Viewer header that writes PDFs directly to `Downloads/CScanner` on Android (`MediaStore.Downloads`) or downloads directly in the browser on Web.
+
+### Changed
+- **Single Export Action (`app/doc/[id].tsx`)**: Removed the redundant top `Export` button on Document Viewer, keeping one `Export` action in the bottom toolbar.
+- **In-App APK Updates (`scripts/generate-download-page.mjs`)**: Updated download page metadata and `version.json` generation to publish full `apk` update descriptors for `1.1.1+` in-app updates.
+
+### Fixed
+- **CJK Search & OCR Sync (`src/storage/database.native.ts`, `app/doc/[id]/ocr.tsx`)**: Added CJK-aware SQLite `LIKE` search fallback for Mandarin/Japanese/Korean queries and fixed OCR mode/language state synchronization when switching languages in the OCR screen.
+
+## [1.1.1] - 2026-11-27
+
 ### Changed
 - Android package id is now `dev.cuang.cscanner` (was `com.cscanner.app`), matching the other cuang.dev apps. Android treats it as a new app, so 1.1.0 can't update to it in place: install 1.1.1 from the download page and uninstall the old one (export anything you want to keep first). Version 1.1.1 (versionCode 3).
 

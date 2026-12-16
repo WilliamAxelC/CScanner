@@ -1,21 +1,25 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeft,
+  Check,
   ChevronLeft,
   ChevronRight,
-  Download,
   FileSearch,
   FolderOpen,
   PenTool,
   Plus,
   RotateCw,
+  Save,
+  Share2,
   SlidersHorizontal,
   Tag,
   Trash2,
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -26,9 +30,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PageAnnotationsOverlay } from '../../src/components/PageAnnotationsOverlay';
+import { PageOcrReplacementOverlay } from '../../src/components/PageOcrReplacementOverlay';
 import { ResolvedImage } from '../../src/components/ResolvedImage';
+import { saveDocumentToDevice } from '../../src/services/pdf/shareExport';
 import { useAppStore } from '../../src/store/useAppStore';
 import { useTheme } from '../../src/theme/ThemeProvider';
+import { formatBytes } from '../../src/utils/format';
 
 import { ConfirmDialog } from '../../src/components/ConfirmDialog';
 import { getPagesForDoc } from '../../src/utils/security';
@@ -66,6 +73,12 @@ export default function DocumentDetailScreen() {
   const [confirmDeletePageId, setConfirmDeletePageId] = useState<string | null>(
     null,
   );
+  const [savingDoc, setSavingDoc] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const [saveBanner, setSaveBanner] = useState<{
+    text: string;
+    isError?: boolean;
+  } | null>(null);
 
   const safeIdx = Math.min(activeIdx, Math.max(0, pages.length - 1));
   const currentPage = pages[safeIdx];
@@ -121,6 +134,46 @@ export default function DocumentDetailScreen() {
     ids[targetIdx] = tmp;
     setActiveIdx(targetIdx);
     await reorderPages(doc.id, ids);
+  };
+
+  const handleQuickSave = async () => {
+    if (savingDoc || pages.length === 0) return;
+    setSavingDoc(true);
+    setSaveBanner(null);
+    try {
+      let targetDoc = doc;
+      if (editingTitle) {
+        setEditingTitle(false);
+        const trimmed = titleDraft.trim();
+        if (trimmed && trimmed !== doc.title) {
+          await updateDocumentMeta(doc.id, { title: trimmed });
+          targetDoc = { ...doc, title: trimmed };
+        }
+      }
+      const res = await saveDocumentToDevice(targetDoc, pages, {
+        format: 'pdf',
+        pageSize: settings.defaultPageSize,
+        quality: settings.defaultQuality,
+        includeOcrLayer: true,
+      });
+      setJustSaved(true);
+      const locationSuffix =
+        Platform.OS !== 'web' && res.savedLocation
+          ? ` to ${res.savedLocation}`
+          : '';
+      setSaveBanner({
+        text: `Saved ${res.fileName} (${formatBytes(res.byteLength)})${locationSuffix}`,
+      });
+      setTimeout(() => setJustSaved(false), 2200);
+      setTimeout(() => setSaveBanner(null), 4000);
+    } catch (err) {
+      setSaveBanner({
+        text: err instanceof Error ? err.message : 'Save failed',
+        isError: true,
+      });
+    } finally {
+      setSavingDoc(false);
+    }
   };
 
   return (
@@ -180,13 +233,28 @@ export default function DocumentDetailScreen() {
         )}
 
         <Pressable
-          onPress={() =>
-            router.push({ pathname: '/doc/[id]/export', params: { id: doc.id } })
-          }
-          style={[styles.exportTopBtn, { backgroundColor: colors.primary }]}
+          onPress={handleQuickSave}
+          disabled={savingDoc || pages.length === 0}
+          accessibilityRole="button"
+          accessibilityLabel="Save document"
+          style={[
+            styles.exportTopBtn,
+            {
+              backgroundColor: colors.primary,
+              opacity: pages.length === 0 ? 0.5 : 1,
+            },
+          ]}
         >
-          <Download size={15} color="#FFFFFF" />
-          <Text style={styles.exportTopText}>Export</Text>
+          {savingDoc ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : justSaved ? (
+            <Check size={15} color="#FFFFFF" />
+          ) : (
+            <Save size={15} color="#FFFFFF" />
+          )}
+          <Text style={styles.exportTopText}>
+            {justSaved ? 'Saved' : 'Save'}
+          </Text>
         </Pressable>
       </View>
 
@@ -220,7 +288,52 @@ export default function DocumentDetailScreen() {
             {doc.tags.length > 0 ? doc.tags.map((t) => `#${t}`).join(' ') : 'Add tags'}
           </Text>
         </Pressable>
+
+        {currentPage?.ocrDisplayMode === 'overlay' &&
+        currentPage.ocrBlocks.length > 0 ? (
+          <Pressable
+            onPress={() =>
+              router.push({ pathname: '/doc/[id]/ocr', params: { id: doc.id } })
+            }
+            style={[
+              styles.metaChip,
+              {
+                backgroundColor: colors.primarySoft,
+                borderColor: colors.primary,
+              },
+            ]}
+          >
+            <FileSearch size={13} color={colors.primary} />
+            <Text style={[styles.metaChipText, { color: colors.primary }]}>
+              OCR Replaced
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
+
+      {saveBanner ? (
+        <View
+          style={[
+            styles.saveBanner,
+            {
+              backgroundColor: saveBanner.isError
+                ? colors.dangerSoft
+                : colors.primarySoft,
+              borderBottomColor: colors.border,
+            },
+          ]}
+        >
+          <Text
+            style={{
+              color: saveBanner.isError ? colors.danger : colors.primary,
+              fontSize: 12,
+              fontWeight: '600',
+            }}
+          >
+            {saveBanner.text}
+          </Text>
+        </View>
+      ) : null}
 
       {/* Main Page Stage */}
       <View style={styles.stageWrap} onLayout={handleStageLayout}>
@@ -243,6 +356,15 @@ export default function DocumentDetailScreen() {
               style={{ width: '100%', height: '100%' }}
               resizeMode="contain"
             />
+            {currentPage.ocrDisplayMode === 'overlay' &&
+              currentPage.ocrBlocks.length > 0 && (
+                <PageOcrReplacementOverlay
+                  blocks={currentPage.ocrBlocks}
+                  annotations={currentPage.annotations}
+                  width={renderedRect.width}
+                  height={renderedRect.height}
+                />
+              )}
             <PageAnnotationsOverlay
               annotations={currentPage.annotations}
               signatures={signatures}
@@ -464,9 +586,11 @@ export default function DocumentDetailScreen() {
                 params: { id: doc.id },
               })
             }
+            accessibilityRole="button"
+            accessibilityLabel="Export document"
             style={styles.toolAction}
           >
-            <Download size={19} color={colors.primary} />
+            <Share2 size={19} color={colors.primary} />
             <Text style={[styles.toolLabel, { color: colors.primary }]}>
               Export
             </Text>
@@ -716,6 +840,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   metaChipText: { fontSize: 12, fontWeight: '600' },
+  saveBanner: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   stageWrap: {
     flex: 1,
     alignItems: 'center',

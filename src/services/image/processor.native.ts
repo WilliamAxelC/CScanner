@@ -1,14 +1,20 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { SaveFormat, manipulateAsync } from 'expo-image-manipulator';
 import {
+  composeExportImageNative,
   composeIdCardNative,
   isNativeScannerAvailable,
   processImageNative,
-  redactImageNative,
 } from 'cscanner-mlkit';
-import type { FilterPreset, Quad, RedactAnnotation } from '../../types/models';
+import type {
+  FilterPreset,
+  OcrBlock,
+  Quad,
+  RedactAnnotation,
+} from '../../types/models';
 import { generateId } from '../../utils/ids';
 import { assertSafeAssetId } from '../../utils/security';
+import { filterRedactedOcrBlocks } from '../pdf/pdfExporter';
 import { DEFAULT_QUAD } from './autoEdge';
 
 export interface ProcessImageParams {
@@ -104,20 +110,23 @@ export async function reencodeJpegForExport(
   maxWidth: number,
   quality: number,
   redactions?: RedactAnnotation[],
+  ocrReplacementBlocks?: OcrBlock[],
 ): Promise<{ bytes: Uint8Array; width: number; height: number }> {
-  if (redactions?.length && isNativeScannerAvailable()) {
-    const tempFile = new File(Paths.cache, `redact_${generateId()}.jpg`);
+  const safeOcrBlocks = filterRedactedOcrBlocks(ocrReplacementBlocks, redactions);
+  if ((redactions?.length || safeOcrBlocks.length) && isNativeScannerAvailable()) {
+    const tempFile = new File(Paths.cache, `compose_${generateId()}.jpg`);
     try {
-      const redacted = await redactImageNative({
+      const composed = await composeExportImageNative({
         inputUri: uri,
         outputUri: tempFile.uri,
+        ocrBlocks: safeOcrBlocks,
         redactions,
         maxDim: maxWidth,
         quality: Math.round(Math.max(30, Math.min(100, quality * 100))),
       });
-      const outFile = new File(redacted.uri);
+      const outFile = new File(composed.uri);
       const bytes = await outFile.bytes();
-      return { bytes, width: redacted.width, height: redacted.height };
+      return { bytes, width: composed.width, height: composed.height };
     } finally {
       try {
         if (tempFile.exists) tempFile.delete();

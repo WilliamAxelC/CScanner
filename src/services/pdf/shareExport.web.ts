@@ -41,11 +41,14 @@ export async function buildDocumentPdfBytes(
   const pageInputs: PdfPageInput[] = [];
   for (const page of pages) {
     const redactions = getPageRedactions(page);
+    const ocrReplacements =
+      page.ocrDisplayMode === 'overlay' ? page.ocrBlocks : undefined;
     const encoded = await reencodeJpegForExport(
       page.processedUri,
       maxDim,
       jpegQuality,
       redactions,
+      ocrReplacements,
     );
     pageInputs.push({
       jpegBytes: encoded.bytes,
@@ -117,6 +120,7 @@ export async function exportAndShareDocument(
       maxDim,
       jpegQuality,
       getPageRedactions(page),
+      page.ocrDisplayMode === 'overlay' ? page.ocrBlocks : undefined,
     );
     const suffix = pages.length > 1 ? `_p${i + 1}` : '';
     lastFileName = `${stem}${suffix}.jpg`;
@@ -124,4 +128,26 @@ export async function exportAndShareDocument(
     totalBytes += encoded.bytes.byteLength;
   }
   return { fileName: lastFileName, byteLength: totalBytes };
+}
+
+export async function saveDocumentToDevice(
+  doc: Document,
+  pages: Page[],
+  options: ExportOptions,
+): Promise<{ fileName: string; byteLength: number; savedLocation: string }> {
+  const stem = safeFileStem(doc.title);
+
+  if (options.format === 'pdf') {
+    const pdfBytes = await buildDocumentPdfBytes(doc, pages, options);
+    const fileName = `${stem}.pdf`;
+    triggerBrowserDownload(pdfBytes, fileName, 'application/pdf');
+    return {
+      fileName,
+      byteLength: pdfBytes.byteLength,
+      savedLocation: 'Downloads',
+    };
+  }
+
+  const res = await exportAndShareDocument(doc, pages, options);
+  return { ...res, savedLocation: 'Downloads' };
 }

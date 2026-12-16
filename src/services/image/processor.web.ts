@@ -1,6 +1,13 @@
 import { storage } from '../../storage/database.web';
-import type { FilterPreset, Quad, RedactAnnotation } from '../../types/models';
+import type {
+  FilterPreset,
+  OcrBlock,
+  Quad,
+  RedactAnnotation,
+} from '../../types/models';
 import { generateId } from '../../utils/ids';
+import { computeOverlayFontSize } from '../ocr/languages';
+import { filterRedactedOcrBlocks } from '../pdf/pdfExporter';
 import { detectDocumentQuad } from './autoEdge';
 import { applyFilterRGBA } from './filters';
 import {
@@ -192,6 +199,7 @@ export async function reencodeJpegForExport(
   maxWidth: number,
   quality: number,
   redactions?: RedactAnnotation[],
+  ocrReplacementBlocks?: OcrBlock[],
 ): Promise<{ bytes: Uint8Array; width: number; height: number }> {
   const { canvas } = await loadCanvasFromUri(uri);
   const scale = Math.min(1, maxWidth / Math.max(canvas.width, canvas.height));
@@ -203,6 +211,28 @@ export async function reencodeJpegForExport(
   out.height = h;
   const ctx = out.getContext('2d')!;
   ctx.drawImage(canvas, 0, 0, w, h);
+
+  const safeOcrBlocks = filterRedactedOcrBlocks(ocrReplacementBlocks, redactions);
+  if (safeOcrBlocks.length > 0) {
+    ctx.textBaseline = 'middle';
+    for (const block of safeOcrBlocks) {
+      const text = block.text.replace(/\r?\n/g, ' ').trim();
+      if (!text) continue;
+      const bx = block.x * w;
+      const by = block.y * h;
+      const bw = Math.max(4, block.width * w);
+      const bh = Math.max(4, block.height * h);
+      const padX = Math.max(2, bw * 0.02);
+      const padY = Math.max(2, bh * 0.08);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(bx - padX, by - padY, bw + padX * 2, bh + padY * 2);
+
+      const fontSize = computeOverlayFontSize(text, bw, bh);
+      ctx.fillStyle = '#111827';
+      ctx.font = `600 ${Math.round(fontSize)}px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(text, bx, by + bh / 2, bw);
+    }
+  }
 
   if (redactions?.length) {
     for (const r of redactions) {

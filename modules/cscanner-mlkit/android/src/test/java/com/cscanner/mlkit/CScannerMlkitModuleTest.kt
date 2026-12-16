@@ -46,6 +46,8 @@ class CScannerMlkitModuleTest {
     assertTrue(def.asyncFunctions.containsKey("recognizeText"))
     assertTrue(def.asyncFunctions.containsKey("processImage"))
     assertTrue(def.asyncFunctions.containsKey("redactImage"))
+    assertTrue(def.asyncFunctions.containsKey("composeExportImage"))
+    assertTrue(def.asyncFunctions.containsKey("saveToDownloads"))
     assertTrue(def.asyncFunctions.containsKey("composeIdCard"))
     assertTrue(def.asyncFunctions.containsKey("sha256File"))
     assertTrue(def.syncFunctions.containsKey("canInstallPackages"))
@@ -156,5 +158,23 @@ class CScannerMlkitModuleTest {
     } finally {
       tmpRoot.deleteRecursively()
     }
+  }
+
+  @Test
+  fun resolveOcrScript_andSanitizeDownloadFileName_mapExpectedValues() {
+    assertEquals("auto", CScannerMlkitModule.resolveOcrScript(null))
+    assertEquals("auto", CScannerMlkitModule.resolveOcrScript("auto"))
+    assertEquals("chinese", CScannerMlkitModule.resolveOcrScript("zh-hans"))
+    assertEquals("chinese", CScannerMlkitModule.resolveOcrScript("zh-hant"))
+    assertEquals("chinese", CScannerMlkitModule.resolveOcrScript("mandarin"))
+    assertEquals("japanese", CScannerMlkitModule.resolveOcrScript("ja"))
+    assertEquals("korean", CScannerMlkitModule.resolveOcrScript("ko"))
+    assertEquals("devanagari", CScannerMlkitModule.resolveOcrScript("hi"))
+    assertEquals("latin", CScannerMlkitModule.resolveOcrScript("en"))
+    assertEquals("latin", CScannerMlkitModule.resolveOcrScript("fr"))
+
+    assertEquals("CScanner_Document.pdf", CScannerMlkitModule.sanitizeDownloadFileName("   "))
+    assertEquals("invoice_2026.pdf", CScannerMlkitModule.sanitizeDownloadFileName("../invoice/2026"))
+    assertEquals("scan_1.pdf", CScannerMlkitModule.sanitizeDownloadFileName("scan:1.pdf"))
   }
 }

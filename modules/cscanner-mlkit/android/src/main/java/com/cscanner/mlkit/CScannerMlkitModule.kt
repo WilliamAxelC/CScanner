@@ -1,6 +1,7 @@
 package com.cscanner.mlkit
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,6 +12,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
@@ -19,6 +22,11 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
@@ -42,6 +50,30 @@ class CScannerMlkitModule : Module() {
     internal const val MAX_FILTER_DIM = 2400
     internal const val MAX_SCAN_PAGE_LIMIT = 50
     internal const val MAX_SCAN_COPY_BYTES = 25L * 1024L * 1024L
+    internal const val MAX_DOWNLOAD_COPY_BYTES = 100L * 1024L * 1024L
+
+    internal fun resolveOcrScript(language: String?): String {
+      val norm = language?.trim()?.lowercase() ?: ""
+      return when {
+        norm.isEmpty() || norm == "auto" -> "auto"
+        norm.startsWith("zh") || norm == "chinese" || norm == "mandarin" -> "chinese"
+        norm.startsWith("ja") || norm == "japanese" -> "japanese"
+        norm.startsWith("ko") || norm == "korean" -> "korean"
+        norm.startsWith("hi") || norm == "hindi" || norm == "devanagari" -> "devanagari"
+        else -> "latin"
+      }
+    }
+
+    internal fun sanitizeDownloadFileName(raw: String, defaultExt: String = ".pdf"): String {
+      val cleaned = raw
+        .replace(Regex("[/\\\\:*?\"<>|\\x00-\\x1F]"), "_")
+        .replace("..", "_")
+        .trim()
+        .trim('.')
+      val base = if (cleaned.isEmpty()) "CScanner_Document" else cleaned
+      val withExt = if (base.contains('.')) base else "$base$defaultExt"
+      return if (withExt.length > 120) withExt.take(120) else withExt
+    }
 
     internal fun resolveScannerMode(scannerModeStr: String): Int {
       return when (scannerModeStr.uppercase()) {
@@ -315,7 +347,7 @@ class CScannerMlkitModule : Module() {
       }
     }.runOnQueue(Queues.MAIN)
 
-    AsyncFunction("recognizeText") { imageUri: String, promise: Promise ->
+    AsyncFunction("recognizeText") { imageUri: String, language: String, promise: Promise ->
       val context = appContext.reactContext ?: run {
         promise.reject("ERR_CONTEXT", "React context unavailable", null)
         return@AsyncFunction
@@ -332,41 +364,83 @@ class CScannerMlkitModule : Module() {
           ?: throw IllegalArgumentException("Could not decode image")
         val width = max(1, bitmap.width).toFloat()
         val height = max(1, bitmap.height).toFloat()
-
         val image = InputImage.fromBitmap(bitmap, 0)
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val script = resolveOcrScript(language)
 
-        recognizer.process(image)
-          .addOnSuccessListener { visionText ->
-            try {
-              val blocks = mutableListOf<Map<String, Any>>()
-              for (block in visionText.textBlocks) {
-                for (line in block.lines) {
-                  val box = line.boundingBox ?: continue
-                  blocks.add(
-                    mapOf(
-                      "text" to line.text,
-                      "x" to (box.left.toFloat() / width).coerceIn(0f, 1f),
-                      "y" to (box.top.toFloat() / height).coerceIn(0f, 1f),
-                      "width" to (box.width().toFloat() / width).coerceIn(0f, 1f),
-                      "height" to (box.height().toFloat() / height).coerceIn(0f, 1f)
-                    )
-                  )
-                }
-              }
-              promise.resolve(
+        fun buildRecognizer(targetScript: String): TextRecognizer {
+          return when (targetScript) {
+            "chinese", "auto" -> TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+            "japanese" -> TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+            "korean" -> TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
+            "devanagari" -> TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
+            else -> TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+          }
+        }
+
+        fun resolveVisionText(visionText: com.google.mlkit.vision.text.Text) {
+          val blocks = mutableListOf<Map<String, Any>>()
+          for (block in visionText.textBlocks) {
+            for (line in block.lines) {
+              val box = line.boundingBox ?: continue
+              blocks.add(
                 mapOf(
-                  "fullText" to visionText.text,
-                  "blocks" to blocks
+                  "text" to line.text,
+                  "x" to (box.left.toFloat() / width).coerceIn(0f, 1f),
+                  "y" to (box.top.toFloat() / height).coerceIn(0f, 1f),
+                  "width" to (box.width().toFloat() / width).coerceIn(0f, 1f),
+                  "height" to (box.height().toFloat() / height).coerceIn(0f, 1f)
                 )
               )
+            }
+          }
+          promise.resolve(
+            mapOf(
+              "fullText" to visionText.text,
+              "blocks" to blocks
+            )
+          )
+        }
+
+        val primaryRecognizer = buildRecognizer(script)
+        primaryRecognizer.process(image)
+          .addOnSuccessListener { visionText ->
+            primaryRecognizer.close()
+            try {
+              resolveVisionText(visionText)
             } finally {
               bitmap?.recycle()
             }
           }
-          .addOnFailureListener { _ ->
-            bitmap?.recycle()
-            promise.reject("ERR_OCR_FAILED", "On-device text recognition failed", null)
+          .addOnFailureListener { primaryErr ->
+            primaryRecognizer.close()
+            if (script == "auto") {
+              val fallbackRecognizer = buildRecognizer("latin")
+              fallbackRecognizer.process(image)
+                .addOnSuccessListener { visionText ->
+                  fallbackRecognizer.close()
+                  try {
+                    resolveVisionText(visionText)
+                  } finally {
+                    bitmap?.recycle()
+                  }
+                }
+                .addOnFailureListener { _ ->
+                  fallbackRecognizer.close()
+                  bitmap?.recycle()
+                  promise.reject("ERR_OCR_FAILED", "On-device text recognition failed", null)
+                }
+            } else {
+              bitmap?.recycle()
+              val msg = primaryErr.message?.lowercase() ?: ""
+              val friendly = if (
+                msg.contains("download") || msg.contains("module") || msg.contains("waiting")
+              ) {
+                "OCR language model is downloading via Google Play Services. Connect briefly and try again in a few seconds."
+              } else {
+                "On-device text recognition failed"
+              }
+              promise.reject("ERR_OCR_FAILED", friendly, null)
+            }
           }
       } catch (_: Throwable) {
         bitmap?.recycle()
@@ -501,6 +575,162 @@ class CScannerMlkitModule : Module() {
         if (!bitmap.isRecycled) {
           bitmap.recycle()
         }
+      }
+    }
+
+    AsyncFunction("composeExportImage") {
+      inputUri: String,
+      outputUri: String,
+      ocrRects: List<Double>,
+      ocrTexts: List<String>,
+      redactRects: List<Double>,
+      redactColors: List<String>,
+      maxDimRaw: Int,
+      qualityRaw: Int ->
+      val context = appContext.reactContext
+        ?: throw IllegalStateException("React context unavailable")
+      val allowedRoots = getAllowedRoots(context)
+      if (!isAllowedInputUri(inputUri, allowedRoots)) {
+        throw SecurityException("Input URI is outside permitted app storage")
+      }
+      val outFile = resolveSafeOutputFile(outputUri, allowedRoots)
+      val maxDim = maxDimRaw.coerceIn(64, MAX_BITMAP_DIM)
+      val quality = qualityRaw.coerceIn(30, 100)
+
+      var bitmap = decodeOrientedBitmap(context.contentResolver, parseUri(inputUri))
+        ?: throw IllegalArgumentException("Unable to decode input image")
+
+      try {
+        bitmap = downscaleIfNeeded(bitmap, maxDim)
+        val mutable = if (bitmap.isMutable) bitmap else {
+          val copy = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+          bitmap.recycle()
+          copy
+        }
+        bitmap = mutable
+
+        val canvas = Canvas(bitmap)
+        val w = bitmap.width.toFloat()
+        val h = bitmap.height.toFloat()
+
+        // 1. Direct-replacement OCR blocks drawn first
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.FILL
+          color = Color.WHITE
+        }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          color = Color.rgb(17, 24, 39)
+        }
+        val ocrCount = min(min(ocrRects.size / 4, ocrTexts.size), 500)
+        for (i in 0 until ocrCount) {
+          val text = ocrTexts[i].replace(Regex("\\r?\\n"), " ").trim()
+          if (text.isEmpty()) continue
+          val bx = safeClamp01(ocrRects[i * 4]) * w
+          val by = safeClamp01(ocrRects[i * 4 + 1]) * h
+          val bw = safeClamp01(ocrRects[i * 4 + 2]) * w
+          val bh = safeClamp01(ocrRects[i * 4 + 3]) * h
+          val padX = max(2f, bw * 0.02f)
+          val padY = max(2f, bh * 0.08f)
+          canvas.drawRect(bx - padX, by - padY, bx + bw + padX, by + bh + padY, bgPaint)
+
+          var fontSize = max(10f, min(96f, bh * 0.78f))
+          textPaint.textSize = fontSize
+          val measured = textPaint.measureText(text)
+          if (measured > bw && measured > 0f) {
+            fontSize = max(8f, fontSize * (bw / measured))
+            textPaint.textSize = fontSize
+          }
+          val fm = textPaint.fontMetrics
+          val baseline = by + (bh - (fm.ascent + fm.descent)) / 2f
+          canvas.drawText(text, bx, baseline, textPaint)
+        }
+
+        // 2. Redactions always drawn on top of OCR overlays
+        val redactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val rectCount = min(redactRects.size / 4, 200)
+        for (i in 0 until rectCount) {
+          val rx = safeClamp01(redactRects[i * 4]) * w
+          val ry = safeClamp01(redactRects[i * 4 + 1]) * h
+          val rw = safeClamp01(redactRects[i * 4 + 2]) * w
+          val rh = safeClamp01(redactRects[i * 4 + 3]) * h
+          val colorStr = redactColors.getOrNull(i) ?: "#000000"
+          redactPaint.color = if (colorStr.equals("#FFFFFF", ignoreCase = true)) Color.WHITE else Color.BLACK
+          canvas.drawRect(rx, ry, rx + rw, ry + rh, redactPaint)
+        }
+
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { fos ->
+          if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, fos)) {
+            throw IllegalStateException("Failed writing composed JPEG")
+          }
+        }
+
+        mapOf(
+          "uri" to Uri.fromFile(outFile).toString(),
+          "width" to bitmap.width,
+          "height" to bitmap.height
+        )
+      } finally {
+        if (!bitmap.isRecycled) {
+          bitmap.recycle()
+        }
+      }
+    }
+
+    AsyncFunction("saveToDownloads") { sourceUri: String, fileName: String, mimeType: String ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      val allowedRoots = getAllowedRoots(context)
+      if (!isAllowedInputUri(sourceUri, allowedRoots)) {
+        throw SecurityException("Source URI is outside permitted app storage")
+      }
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        throw UnsupportedOperationException("Direct Downloads save requires Android 10 or newer")
+      }
+      val safeName = sanitizeDownloadFileName(fileName)
+      val safeMime = mimeType.ifBlank { "application/pdf" }
+      val resolver = context.contentResolver
+      val values = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+        put(MediaStore.Downloads.MIME_TYPE, safeMime)
+        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/CScanner")
+        put(MediaStore.Downloads.IS_PENDING, 1)
+      }
+      val destUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        ?: throw IllegalStateException("Could not create entry in Downloads")
+      try {
+        val src = parseUri(sourceUri)
+        resolver.openInputStream(src)?.use { input ->
+          resolver.openOutputStream(destUri)?.use { output ->
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+              val n = input.read(buffer)
+              if (n <= 0) break
+              total += n
+              if (total > MAX_DOWNLOAD_COPY_BYTES) {
+                throw SecurityException("Export file exceeds maximum allowed size")
+              }
+              output.write(buffer, 0, n)
+            }
+          } ?: throw IllegalStateException("Could not open Downloads output stream")
+        } ?: throw IllegalStateException("Could not open source file")
+
+        val publish = ContentValues().apply {
+          put(MediaStore.Downloads.IS_PENDING, 0)
+        }
+        resolver.update(destUri, publish, null, null)
+        mapOf(
+          "uri" to destUri.toString(),
+          "savedPath" to "Downloads/CScanner/$safeName",
+          "fileName" to safeName
+        )
+      } catch (t: Throwable) {
+        try {
+          resolver.delete(destUri, null, null)
+        } catch (_: Throwable) {
+          // ignore cleanup failure
+        }
+        throw t
       }
     }
 

@@ -92,6 +92,8 @@ interface PageRow {
   contrast: number;
   ocr_text: string;
   ocr_blocks_json: string;
+  ocr_display_mode: string | null;
+  ocr_language: string | null;
   annotations_json: string;
   drive_image_file_id: string | null;
   updated_at: number;
@@ -151,6 +153,8 @@ function mapPageRow(r: PageRow): Page {
     contrast: r.contrast,
     ocrText: r.ocr_text || '',
     ocrBlocks: safeJsonParse<Page['ocrBlocks']>(r.ocr_blocks_json, []),
+    ocrDisplayMode: r.ocr_display_mode === 'overlay' ? 'overlay' : 'text',
+    ocrLanguage: (r.ocr_language as Page['ocrLanguage']) || undefined,
     annotations: safeJsonParse<Page['annotations']>(r.annotations_json, []),
     driveImageFileId: r.drive_image_file_id ?? undefined,
     updatedAt: r.updated_at,
@@ -201,6 +205,8 @@ class NativeStorageAdapter implements StorageAdapter {
         contrast REAL NOT NULL,
         ocr_text TEXT NOT NULL,
         ocr_blocks_json TEXT NOT NULL,
+        ocr_display_mode TEXT NOT NULL DEFAULT 'text',
+        ocr_language TEXT,
         annotations_json TEXT NOT NULL,
         drive_image_file_id TEXT,
         updated_at INTEGER NOT NULL
@@ -235,6 +241,18 @@ class NativeStorageAdapter implements StorageAdapter {
         ocr_text
       );
     `);
+    try {
+      await db.execAsync(
+        "ALTER TABLE pages ADD COLUMN ocr_display_mode TEXT NOT NULL DEFAULT 'text';",
+      );
+    } catch {
+      // column already exists
+    }
+    try {
+      await db.execAsync('ALTER TABLE pages ADD COLUMN ocr_language TEXT;');
+    } catch {
+      // column already exists
+    }
   }
 
   async listFolders(options?: { includeDeleted?: boolean }): Promise<Folder[]> {
@@ -325,12 +343,15 @@ class NativeStorageAdapter implements StorageAdapter {
     if (!trimmed) return this.listDocuments();
 
     const db = await getDb();
+    const hasCjk = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/u.test(
+      trimmed,
+    );
     const terms = trimmed
       .split(/\s+/)
       .map((t) => t.replace(/[^\p{L}\p{N}_]/gu, ''))
       .filter(Boolean);
 
-    if (terms.length > 0) {
+    if (!hasCjk && terms.length > 0) {
       const matchQuery = terms.map((t) => `${t}*`).join(' AND ');
       try {
         const rows = await db.getAllAsync<DocumentRow>(
@@ -340,18 +361,28 @@ class NativeStorageAdapter implements StorageAdapter {
            ORDER BY d.updated_at DESC`,
           [matchQuery],
         );
-        return rows.map(mapDocRow);
+        if (rows.length > 0) {
+          return rows.map(mapDocRow);
+        }
       } catch {
         // Fallback to LIKE below
       }
     }
 
-    const like = `%${trimmed}%`;
+    const tokens = trimmed.split(/\s+/).filter(Boolean);
+    const clauses = tokens.map(
+      () => '(title LIKE ? OR tags_json LIKE ? OR ocr_full_text LIKE ?)',
+    );
+    const params: string[] = [];
+    for (const tok of tokens) {
+      const like = `%${tok}%`;
+      params.push(like, like, like);
+    }
     const rows = await db.getAllAsync<DocumentRow>(
       `SELECT * FROM documents
-       WHERE deleted_at IS NULL AND (title LIKE ? OR tags_json LIKE ? OR ocr_full_text LIKE ?)
+       WHERE deleted_at IS NULL AND ${clauses.join(' AND ')}
        ORDER BY updated_at DESC`,
-      [like, like, like],
+      params,
     );
     return rows.map(mapDocRow);
   }
@@ -378,8 +409,8 @@ class NativeStorageAdapter implements StorageAdapter {
     const db = await getDb();
     await db.runAsync(
       `INSERT OR REPLACE INTO pages
-       (id, document_id, order_index, original_uri, processed_uri, width, height, quad_json, rotation, filter, brightness, contrast, ocr_text, ocr_blocks_json, annotations_json, drive_image_file_id, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, document_id, order_index, original_uri, processed_uri, width, height, quad_json, rotation, filter, brightness, contrast, ocr_text, ocr_blocks_json, ocr_display_mode, ocr_language, annotations_json, drive_image_file_id, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         page.id,
         page.documentId,
@@ -395,6 +426,8 @@ class NativeStorageAdapter implements StorageAdapter {
         page.contrast,
         page.ocrText,
         JSON.stringify(page.ocrBlocks),
+        page.ocrDisplayMode ?? 'text',
+        page.ocrLanguage ?? null,
         JSON.stringify(page.annotations),
         page.driveImageFileId ?? null,
         page.updatedAt,

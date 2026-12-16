@@ -25,6 +25,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PageAnnotationsOverlay } from '../../../../src/components/PageAnnotationsOverlay';
+import { PageOcrReplacementOverlay } from '../../../../src/components/PageOcrReplacementOverlay';
 import { QuadCropEditor } from '../../../../src/components/QuadCropEditor';
 import { ResolvedImage } from '../../../../src/components/ResolvedImage';
 import { SignaturePad } from '../../../../src/components/SignaturePad';
@@ -334,6 +335,15 @@ export default function PageEditorScreen() {
               style={{ width: '100%', height: '100%' }}
               resizeMode="contain"
             />
+            {page.ocrDisplayMode === 'overlay' &&
+              page.ocrBlocks.length > 0 && (
+                <PageOcrReplacementOverlay
+                  blocks={page.ocrBlocks}
+                  annotations={annotations}
+                  width={renderedRect.width}
+                  height={renderedRect.height}
+                />
+              )}
             <PageAnnotationsOverlay
               annotations={annotations}
               signatures={signatures}

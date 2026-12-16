@@ -15,8 +15,25 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type FontScalePreset = 0.9 | 1.0 | 1.15 | 1.3;
 
+export type OcrDisplayMode = 'text' | 'overlay';
+
+export type OcrLanguage =
+  | 'auto'
+  | 'zh-hans'
+  | 'zh-hant'
+  | 'en'
+  | 'ja'
+  | 'ko'
+  | 'hi'
+  | 'es'
+  | 'fr'
+  | 'de'
+  | 'id'
+  | 'vi';
+
 export interface OcrBlock {
   text: string;
+  originalText?: string;
   x: number; // normalized 0..1
   y: number;
   width: number;
@@ -88,6 +105,8 @@ export interface Page {
   contrast: number; // -100..100
   ocrText: string;
   ocrBlocks: OcrBlock[];
+  ocrDisplayMode?: OcrDisplayMode;
+  ocrLanguage?: OcrLanguage;
   annotations: Annotation[];
   driveImageFileId?: string;
   updatedAt: number;
@@ -147,6 +166,7 @@ export interface AppSettings {
   defaultPageSize: PageSizePreset;
   defaultQuality: QualityPreset;
   autoOcr: boolean;
+  defaultOcrLanguage: OcrLanguage;
   fontScale: FontScalePreset;
   highContrast: boolean;
   reduceMotion: boolean;
@@ -168,6 +188,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultPageSize: 'a4',
   defaultQuality: 'medium',
   autoOcr: true,
+  defaultOcrLanguage: 'auto',
   fontScale: 1.0,
   highContrast: false,
   reduceMotion: false,

@@ -43,6 +43,7 @@ import {
   DOWNLOAD_PAGE_URL,
   getInstalledAppInfo,
 } from '../src/services/updates/updateChecker';
+import { OCR_LANGUAGES } from '../src/services/ocr/languages';
 import { storage } from '../src/storage';
 import type { StorageStats } from '../src/storage/types';
 import { useAppStore } from '../src/store/useAppStore';
@@ -466,6 +467,51 @@ export default function SettingsScreen() {
               thumbColor="#FFFFFF"
             />
           </View>
+
+          <Text
+            style={[
+              styles.label,
+              { color: colors.textSecondary, marginTop: 10, fontSize: scaleFont(13) },
+            ]}
+          >
+            Default OCR Language
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+          >
+            {OCR_LANGUAGES.map((lang) => {
+              const selected = (settings.defaultOcrLanguage ?? 'auto') === lang.id;
+              return (
+                <Pressable
+                  key={lang.id}
+                  onPress={() => void updateSettings({ defaultOcrLanguage: lang.id })}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`OCR Language ${lang.label}`}
+                  accessibilityState={{ selected, checked: selected }}
+                  style={[
+                    styles.chip,
+                    {
+                      flexGrow: 0,
+                      backgroundColor: selected ? colors.primarySoft : colors.surfaceMuted,
+                      borderColor: selected ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: selected ? colors.primary : colors.text,
+                      fontWeight: selected ? '700' : '600',
+                      fontSize: scaleFont(13),
+                    }}
+                  >
+                    {lang.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
 
         <Text style={[styles.sectionLabel, { color: colors.textMuted, fontSize: scaleFont(12) }]}>

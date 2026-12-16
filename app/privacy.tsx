@@ -23,8 +23,8 @@ const NETWORK_ENDPOINTS = [
   },
   {
     host: 'Tesseract language CDN (Web PWA only)',
-    when: 'First time you run OCR in a browser tab.',
-    data: 'Downloads English WASM OCR worker files into local browser storage. Android OCR runs offline.',
+    when: 'First time you run OCR in a browser tab for a selected language.',
+    data: 'Downloads selected language WASM OCR model files (such as English, Simplified/Traditional Mandarin, Japanese, Korean, or European languages) into local browser storage. Android OCR runs on-device via Google Play Services ML Kit.',
   },
 ];
 

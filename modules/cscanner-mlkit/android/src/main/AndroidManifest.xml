@@ -1,4 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <!-- Used strictly to hand verified self-update APKs (SHA-256 + packageId checked) to Android's system package installer. -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <application>
+    <meta-data
+      android:name="com.google.mlkit.vision.DEPENDENCIES"
+      android:value="ocr,ocr_chinese,ocr_japanese,ocr_korean,ocr_devanagari" />
+  </application>
 </manifest>

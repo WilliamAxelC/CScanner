@@ -15,6 +15,9 @@ import {
   type Document,
   type FilterPreset,
   type Folder,
+  type OcrBlock,
+  type OcrDisplayMode,
+  type OcrLanguage,
   type Page,
   type Quad,
   type SavedSignature,
@@ -99,7 +102,21 @@ interface AppState {
     },
   ) => Promise<Page>;
 
-  runOcrForDocument: (docId: string, pageId?: string) => Promise<void>;
+  runOcrForDocument: (
+    docId: string,
+    pageId?: string,
+    languageOverride?: OcrLanguage,
+  ) => Promise<{ processed: number; failed: number; lastError?: string }>;
+  updatePageOcr: (
+    docId: string,
+    pageId: string,
+    patch: {
+      ocrText?: string;
+      ocrBlocks?: OcrBlock[];
+      ocrDisplayMode?: OcrDisplayMode;
+      ocrLanguage?: OcrLanguage;
+    },
+  ) => Promise<void>;
   updatePageOcrText: (
     docId: string,
     pageId: string,
@@ -631,22 +648,31 @@ export const useAppStore = create<AppState>((set, get) => ({
     return updated;
   },
 
-  runOcrForDocument: async (docId, pageId) => {
+  runOcrForDocument: async (docId, pageId, languageOverride) => {
     const doc = await storage.getDocument(docId);
-    if (!doc) return;
+    if (!doc) return { processed: 0, failed: 0 };
     const pages = await storage.listPages(docId);
     const targets = pageId ? pages.filter((p) => p.id === pageId) : pages;
+    const defaultLang = get().settings.defaultOcrLanguage ?? 'auto';
+    let processed = 0;
+    let failed = 0;
+    let lastError: string | undefined;
 
     for (const p of targets) {
+      const lang = languageOverride ?? p.ocrLanguage ?? defaultLang;
       try {
-        const res = await recognizeImageText(p.processedUri);
+        const res = await recognizeImageText(p.processedUri, lang);
         await storage.upsertPage({
           ...p,
           ocrText: res.fullText,
           ocrBlocks: res.blocks,
+          ocrLanguage: lang,
           updatedAt: Date.now(),
         });
+        processed += 1;
       } catch (err) {
+        failed += 1;
+        lastError = err instanceof Error ? err.message : String(err);
         recordError('OCR', err);
         // Keep page intact even if OCR fails on a blank page
       }
@@ -661,14 +687,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     await enqueue('document', docId, 'upsert');
     await get().refreshLibrary();
+    return { processed, failed, lastError };
   },
 
-  updatePageOcrText: async (docId, pageId, newText) => {
+  updatePageOcr: async (docId, pageId, patch) => {
     const page = await storage.getPage(pageId);
     if (!page) return;
     await storage.upsertPage({
       ...page,
-      ocrText: newText,
+      ocrText: patch.ocrText ?? page.ocrText,
+      ocrBlocks: patch.ocrBlocks ?? page.ocrBlocks,
+      ocrDisplayMode: patch.ocrDisplayMode ?? page.ocrDisplayMode,
+      ocrLanguage: patch.ocrLanguage ?? page.ocrLanguage,
       updatedAt: Date.now(),
     });
     const doc = await storage.getDocument(docId);
@@ -683,6 +713,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       await enqueue('document', docId, 'upsert');
     }
     await get().refreshLibrary();
+  },
+
+  updatePageOcrText: async (docId, pageId, newText) => {
+    await get().updatePageOcr(docId, pageId, { ocrText: newText });
   },
 
   saveNewSignature: async ({ name, svgPathData, pngBytes, width, height }) => {

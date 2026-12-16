@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import type {
   FilterPreset,
+  OcrBlock,
   OcrResult,
   Quad,
   RedactAnnotation,
@@ -51,13 +52,28 @@ export interface RedactImageNativeParams {
   quality: number;
 }
 
+export interface ComposeExportImageNativeParams {
+  inputUri: string;
+  outputUri: string;
+  ocrBlocks?: OcrBlock[];
+  redactions?: RedactAnnotation[];
+  maxDim: number;
+  quality: number;
+}
+
+export interface SaveToDownloadsResult {
+  uri: string;
+  savedPath: string;
+  fileName: string;
+}
+
 interface CScannerMlkitNativeInterface {
   scanDocument(
     pageLimit: number,
     galleryImportAllowed: boolean,
     scannerMode: string,
   ): Promise<ScanDocumentResult>;
-  recognizeText(imageUri: string): Promise<OcrResult>;
+  recognizeText(imageUri: string, language: string): Promise<OcrResult>;
   processImage(
     inputUri: string,
     outputUri: string,
@@ -76,6 +92,21 @@ interface CScannerMlkitNativeInterface {
     maxDim: number,
     quality: number,
   ): Promise<ScannedPageNative>;
+  composeExportImage(
+    inputUri: string,
+    outputUri: string,
+    ocrRects: number[],
+    ocrTexts: string[],
+    redactRects: number[],
+    redactColors: string[],
+    maxDim: number,
+    quality: number,
+  ): Promise<ScannedPageNative>;
+  saveToDownloads(
+    sourceUri: string,
+    fileName: string,
+    mimeType: string,
+  ): Promise<SaveToDownloadsResult>;
   composeIdCard(
     frontUri: string,
     backUri: string,
@@ -116,11 +147,14 @@ export async function scanDocumentNative(options?: {
   return NativeModule.scanDocument(pageLimit, galleryImportAllowed, scannerMode);
 }
 
-export async function recognizeTextNative(imageUri: string): Promise<OcrResult> {
+export async function recognizeTextNative(
+  imageUri: string,
+  language = 'auto',
+): Promise<OcrResult> {
   if (!NativeModule) {
     throw new Error('CScannerMlkit native module is not available on this build');
   }
-  return NativeModule.recognizeText(imageUri);
+  return NativeModule.recognizeText(imageUri, language);
 }
 
 export async function processImageNative(
@@ -174,6 +208,52 @@ export async function redactImageNative(
     colors,
     params.maxDim,
     params.quality,
+  );
+}
+
+export async function composeExportImageNative(
+  params: ComposeExportImageNativeParams,
+): Promise<ScannedPageNative> {
+  if (!NativeModule) {
+    throw new Error('CScannerMlkit native module is not available on this build');
+  }
+  const ocrRects: number[] = [];
+  const ocrTexts: string[] = [];
+  for (const b of params.ocrBlocks ?? []) {
+    if (!b.text.trim()) continue;
+    ocrRects.push(b.x, b.y, b.width, b.height);
+    ocrTexts.push(b.text);
+  }
+  const redactRects: number[] = [];
+  const redactColors: string[] = [];
+  for (const r of params.redactions ?? []) {
+    redactRects.push(r.x, r.y, r.width, r.height);
+    redactColors.push(r.color);
+  }
+  return NativeModule.composeExportImage(
+    params.inputUri,
+    params.outputUri,
+    ocrRects,
+    ocrTexts,
+    redactRects,
+    redactColors,
+    params.maxDim,
+    params.quality,
+  );
+}
+
+export async function saveToDownloadsNative(params: {
+  sourceUri: string;
+  fileName: string;
+  mimeType: string;
+}): Promise<SaveToDownloadsResult> {
+  if (!NativeModule) {
+    throw new Error('CScannerMlkit native module is not available on this build');
+  }
+  return NativeModule.saveToDownloads(
+    params.sourceUri,
+    params.fileName,
+    params.mimeType,
   );
 }
 

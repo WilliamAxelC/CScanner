@@ -28,7 +28,7 @@ module.exports = {
       options: {
         cacheName: 'tesseract-assets',
         expiration: {
-          maxEntries: 16,
+          maxEntries: 32,
           maxAgeSeconds: 60 * 60 * 24 * 14,
         },
       },

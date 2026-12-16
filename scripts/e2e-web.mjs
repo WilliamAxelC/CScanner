@@ -133,6 +133,10 @@ async function run() {
         ) {
           return;
         }
+        // Ignore benign Tesseract WASM C++ stderr warnings emitted by chi_sim traineddata
+        if (text.startsWith('Warning: Parameter not found:')) {
+          return;
+        }
         consoleErrors.push(text);
       }
     });
@@ -165,8 +169,17 @@ async function run() {
     await page.getByText('Save (1)', { exact: true }).last().waitFor({ timeout: 10000 });
     await page.getByText('Save (1)', { exact: true }).last().click();
 
-    console.log('4. Verifying Document Viewer, folder & tag assignment');
+    console.log('4. Verifying Document Viewer, single Export button, Save button, folder & tag assignment');
     await page.getByText(/Page 1 of 1/).last().waitFor({ timeout: 20000 });
+    const visibleExports = await page
+      .getByText('Export', { exact: true })
+      .filter({ visible: true })
+      .count();
+    assert(
+      visibleExports === 1,
+      `Expected exactly 1 visible Export button on Document Viewer, found ${visibleExports}`,
+    );
+    await page.getByLabel('Save document').filter({ visible: true }).last().waitFor({ timeout: 10000 });
     await page.getByText('Unfiled', { exact: true }).last().click();
     await page.getByText('Invoices', { exact: true }).last().click();
     await page.getByText('Add tags', { exact: true }).last().click();
@@ -202,8 +215,16 @@ async function run() {
     await page.getByText('Done', { exact: true }).last().click();
     await page.getByText(/Page 1 of 1/).last().waitFor({ timeout: 15000 });
 
-    console.log('6. Editing OCR text & testing full-text search');
+    console.log('6. Testing OCR modes, language picker, editing OCR text & full-text search');
     await page.getByText('OCR Text', { exact: true }).last().click();
+    await page.getByText('Replace on Image', { exact: true }).last().click();
+    await page.getByText('Apply Replacement to Image', { exact: true }).last().waitFor({ timeout: 10000 });
+    await page.getByLabel('Select OCR language').last().click();
+    await page.getByText('Mandarin Simplified (简体中文)', { exact: true }).last().click();
+    await page.getByText('简体中文', { exact: true }).last().waitFor({ timeout: 10000 });
+    await page.getByLabel('Select OCR language').last().click();
+    await page.getByText('Auto (EN + 中文)', { exact: true }).last().click();
+    await page.getByText('Text Editor', { exact: true }).last().click();
     const ocrInput = page.locator('textarea:visible').last();
     await ocrInput.waitFor({ timeout: 10000 });
     await ocrInput.fill('Invoice Total 425000 Paid');
@@ -222,9 +243,29 @@ async function run() {
     await page.getByText(/1 page/).last().waitFor({ timeout: 10000 });
     await searchBox.fill('');
 
-    console.log('7. Exporting AES-256 encrypted PDF and verifying bytes');
+    console.log('7. Testing top Save button direct PDF download & Export AES-256 PDF');
     await page.getByText(/1 page/).last().click();
     await page.getByText(/Page 1 of 1/).last().waitFor({ timeout: 10000 });
+    const [quickDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 25000 }),
+      page.getByLabel('Save document').filter({ visible: true }).last().click(),
+    ]);
+    const quickPdfPath = path.join(
+      tmpDir,
+      `quick-${quickDownload.suggestedFilename() || 'saved.pdf'}`,
+    );
+    await quickDownload.saveAs(quickPdfPath);
+    const quickPdfBytes = fs.readFileSync(quickPdfPath);
+    assert(
+      quickPdfBytes.length > 500,
+      `Quick-saved PDF too small: ${quickPdfBytes.length}`,
+    );
+    const quickLoaded = await PDFDocument.load(quickPdfBytes);
+    assert(
+      quickLoaded.getPageCount() === 1,
+      `Expected 1 page in quick-saved PDF, got ${quickLoaded.getPageCount()}`,
+    );
+
     await page.getByText('Export', { exact: true }).last().click();
     await page.getByText('Password Protect (AES-256)', { exact: true }).last().waitFor({ timeout: 10000 });
 
@@ -288,7 +329,7 @@ async function run() {
     // App Info screen
     await vis(page.getByLabel('App Info')).click();
     await vis(page.getByText('dev.cuang.cscanner', { exact: true })).waitFor({ timeout: 10000 });
-    await vis(page.getByText('Version 1.1.1 (build 3)', { exact: true })).waitFor({ timeout: 10000 });
+    await vis(page.getByText('Version 1.1.2 (build 4)', { exact: true })).waitFor({ timeout: 10000 });
     await vis(page.getByLabel('View Diagnostics')).click();
     await vis(page.getByText(/Package ID: dev\.cuang\.cscanner/)).waitFor({ timeout: 10000 });
     await vis(page.getByLabel('Open Source Licenses')).click();

@@ -1,3 +1,4 @@
+import { isNativeScannerAvailable, saveToDownloadsNative } from 'cscanner-mlkit';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { storage } from '../../storage';
@@ -48,6 +49,7 @@ export async function buildDocumentPdfBytes(
       targetMax,
       jpegQuality,
       getPageRedactions(page),
+      page.ocrDisplayMode === 'overlay' ? page.ocrBlocks : undefined,
     );
     pageInputs.push({
       jpegBytes: encoded.bytes,
@@ -104,6 +106,7 @@ export async function exportAndShareDocument(
       maxDim,
       jpegQuality,
       getPageRedactions(page),
+      page.ocrDisplayMode === 'overlay' ? page.ocrBlocks : undefined,
     );
     const suffix = pages.length > 1 ? `_p${i + 1}` : '';
     lastFileName = `${stem}${suffix}.jpg`;
@@ -127,4 +130,59 @@ export async function exportAndShareDocument(
     }
   }
   return { fileName: lastFileName, byteLength: totalBytes };
+}
+
+export async function saveDocumentToDevice(
+  doc: Document,
+  pages: Page[],
+  options: ExportOptions,
+): Promise<{ fileName: string; byteLength: number; savedLocation: string }> {
+  const stem = safeFileStem(doc.title);
+
+  if (options.format === 'pdf') {
+    const pdfBytes = await buildDocumentPdfBytes(doc, pages, options);
+    const fileName = `${stem}.pdf`;
+    const file = new File(Paths.cache, fileName);
+    file.create({ intermediates: true, overwrite: true });
+    await file.write(pdfBytes);
+
+    try {
+      if (isNativeScannerAvailable()) {
+        try {
+          const saved = await saveToDownloadsNative({
+            sourceUri: file.uri,
+            fileName,
+            mimeType: 'application/pdf',
+          });
+          return {
+            fileName: saved.fileName,
+            byteLength: pdfBytes.byteLength,
+            savedLocation: saved.savedPath,
+          };
+        } catch {
+          // Fall back to system share/save dialog on older Android versions
+        }
+      }
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, {
+          mimeType: 'application/pdf',
+          dialogTitle: `Save ${fileName}`,
+        });
+      }
+      return {
+        fileName,
+        byteLength: pdfBytes.byteLength,
+        savedLocation: 'Device',
+      };
+    } finally {
+      try {
+        if (file.exists) file.delete();
+      } catch {
+        // ignore temp cache cleanup errors
+      }
+    }
+  }
+
+  const res = await exportAndShareDocument(doc, pages, options);
+  return { ...res, savedLocation: 'Device' };
 }

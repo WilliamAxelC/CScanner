@@ -51,11 +51,16 @@ if (fs.existsSync(iconSrc)) {
   fs.copyFileSync(iconSrc, path.join(outDir, 'icon-192.png'));
 }
 
-const releaseNotes = [
-  'CScanner has a new app ID (dev.cuang.cscanner), so this version installs as a separate app instead of updating this one',
-  'Export the scans you want to keep, install the new CScanner from the download page, then uninstall this one',
-  'Releases are now signed with CScanner\'s own key, so later updates install from inside the app',
+const defaultReleaseNotes = [
+  'Replaced duplicate top Export button with one-tap Save to device Downloads',
+  'Added two OCR modes: Text Editor and Direct Replacement directly on the scanned image',
+  'Added Mandarin (Simplified & Traditional), Japanese, Korean, Hindi, and European multi-language OCR',
 ];
+const envNotes = (process.env.RELEASE_NOTES || '')
+  .split('\n')
+  .map((line) => line.trim())
+  .filter(Boolean);
+const releaseNotes = envNotes.length > 0 ? envNotes : defaultReleaseNotes;
 
 // Set for a release that changes the package id or signing key: older apps can't install it in place, so
 // version.json leaves out the APK fields and their Update button opens the download page instead.
@@ -186,8 +191,8 @@ const html = `<!DOCTYPE html>
           <p>Magic Color, Crisp B&amp;W adaptive thresholding, Grayscale, Lighten, brightness &amp; contrast.</p>
         </div>
         <div class="feature">
-          <h3>On-Device Latin OCR</h3>
-          <p>Searchable PDF text layers and instant offline full-text search across your scans.</p>
+          <h3>Multi-Language OCR &amp; Image Replacement</h3>
+          <p>Mandarin (Simplified &amp; Traditional), Japanese, Korean, Hindi, and European OCR with direct text replacement on the image.</p>
         </div>
         <div class="feature">
           <h3>AES-256 PDF &amp; True Redaction</h3>
@@ -210,7 +215,7 @@ const html = `<!DOCTYPE html>
         <li>Tap <strong>Download APK</strong> above on your Android phone.</li>
         <li>Open the downloaded <code>${safeApkFileName}</code> from your browser downloads or notification shade.</li>
         <li>If prompted, allow <strong>Install unknown apps</strong> for your browser, then tap <strong>Install</strong>.</li>
-        <li>Coming from 1.1.0? 1.1.1 has a new app ID, so it installs next to the old CScanner. Export the scans you want to keep from the old app first, then uninstall it.</li>
+        <li>Already on 1.1.1+? Future updates install automatically from inside CScanner (App Info &rarr; Check for Updates).</li>
       </ol>
       <p class="note">Source code &amp; automated releases: <a href="https://github.com/WilliamAxelC/CScanner" target="_blank" rel="noopener noreferrer">github.com/WilliamAxelC/CScanner</a></p>
     </section>

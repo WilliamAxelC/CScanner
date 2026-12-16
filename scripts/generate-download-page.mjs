@@ -52,9 +52,9 @@ if (fs.existsSync(iconSrc)) {
 }
 
 const defaultReleaseNotes = [
-  'Replaced duplicate top Export button with one-tap Save to device Downloads',
-  'Added two OCR modes: Text Editor and Direct Replacement directly on the scanned image',
-  'Added Mandarin (Simplified & Traditional), Japanese, Korean, Hindi, and European multi-language OCR',
+  'Added Keep App Data on Android 10+ uninstalls (hasFragileUserData)',
+  'Added Local Vault Backup & Restore in Settings (saves portable backups to Downloads/CScanner)',
+  'Non-destructive restore merges documents, pages, OCR text, and signatures without deleting existing scans',
 ];
 const envNotes = (process.env.RELEASE_NOTES || '')
   .split('\n')

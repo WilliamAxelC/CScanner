@@ -178,9 +178,13 @@ jobs:
             exit 1
           fi
           XMLTREE=$("$AAPT2" dump xmltree build-output/CScanner-release.apk --file AndroidManifest.xml)
-          echo "$XMLTREE" | grep -E "allowBackup|usesCleartextTraffic|package=" | head -n 10
+          echo "$XMLTREE" | grep -E "allowBackup|usesCleartextTraffic|hasFragileUserData|package=" | head -n 12
           if ! echo "$XMLTREE" | grep -q "allowBackup.*=false"; then
             echo "ERROR: android:allowBackup is not false in AndroidManifest.xml!" >&2
+            exit 1
+          fi
+          if ! echo "$XMLTREE" | grep -qE "hasFragileUserData.*=(true|0xffffffff)"; then
+            echo "ERROR: android:hasFragileUserData is not true in AndroidManifest.xml!" >&2
             exit 1
           fi
 

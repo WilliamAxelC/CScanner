@@ -1,5 +1,11 @@
 import { Platform } from 'react-native';
 import { create } from 'zustand';
+import {
+  exportVaultBackupToDevice,
+  pickAndRestoreVaultBackup,
+  type BackupExportOutcome,
+  type BackupRestoreOutcome,
+} from '../services/backup/backupIo';
 import { clearErrorLog, recordError } from '../services/diagnostics/errorLog';
 import { processImage } from '../services/image/processor';
 import { recognizeImageText } from '../services/ocr/ocrService';
@@ -134,6 +140,8 @@ interface AppState {
 
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   triggerSync: (accessTokenOverride?: string) => Promise<SyncResult | null>;
+  exportLocalBackup: () => Promise<BackupExportOutcome>;
+  importLocalBackup: () => Promise<BackupRestoreOutcome>;
   clearLocalCache: () => Promise<number>;
   eraseAllData: () => Promise<void>;
 }
@@ -807,6 +815,18 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       return null;
     }
+  },
+
+  exportLocalBackup: async () => {
+    return exportVaultBackupToDevice(storage);
+  },
+
+  importLocalBackup: async () => {
+    const res = await pickAndRestoreVaultBackup(storage);
+    if (!res.cancelled) {
+      await get().refreshLibrary();
+    }
+    return res;
   },
 
   clearLocalCache: async () => {

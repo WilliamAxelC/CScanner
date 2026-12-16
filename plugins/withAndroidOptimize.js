@@ -36,6 +36,7 @@ module.exports = function withAndroidOptimize(config) {
     );
     mainApp.$['android:allowBackup'] = 'false';
     mainApp.$['android:usesCleartextTraffic'] = 'false';
+    mainApp.$['android:hasFragileUserData'] = 'true';
     return cfg;
   });
 

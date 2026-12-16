@@ -32,7 +32,9 @@ import {
   RefreshCw,
   Sun,
   Trash2,
+  Upload,
 } from 'lucide-react-native';
+import { formatBytes } from '../src/utils/format';
 import { ConfirmDialog } from '../src/components/ConfirmDialog';
 import { SignaturePad } from '../src/components/SignaturePad';
 import {
@@ -95,6 +97,8 @@ export default function SettingsScreen() {
   const saveNewSignature = useAppStore((s) => s.saveNewSignature);
   const deleteSignature = useAppStore((s) => s.deleteSignature);
   const triggerSync = useAppStore((s) => s.triggerSync);
+  const exportLocalBackup = useAppStore((s) => s.exportLocalBackup);
+  const importLocalBackup = useAppStore((s) => s.importLocalBackup);
   const clearLocalCache = useAppStore((s) => s.clearLocalCache);
   const eraseAllData = useAppStore((s) => s.eraseAllData);
 
@@ -110,6 +114,7 @@ export default function SettingsScreen() {
   const [showEraseModal, setShowEraseModal] = useState(false);
   const [erasePhrase, setErasePhrase] = useState('');
   const [stats, setStats] = useState<StorageStats | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
 
@@ -189,6 +194,50 @@ export default function SettingsScreen() {
         : 'Cache is already clean.',
     );
     await loadStats();
+  };
+
+  const handleBackupVault = async () => {
+    if (backupBusy) return;
+    setBackupBusy(true);
+    setErrorNotice(null);
+    setStatusNotice(null);
+    try {
+      const res = await exportLocalBackup();
+      const where =
+        Platform.OS !== 'web' && res.savedLocation
+          ? ` to ${res.savedLocation}`
+          : '';
+      setStatusNotice(
+        `Saved backup ${res.fileName} (${formatBytes(res.byteLength)}, ${res.docCount} docs)${where}.`,
+      );
+    } catch (err) {
+      setErrorNotice(
+        err instanceof Error ? err.message : 'Failed creating local backup.',
+      );
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreVault = async () => {
+    if (backupBusy) return;
+    setBackupBusy(true);
+    setErrorNotice(null);
+    setStatusNotice(null);
+    try {
+      const res = await importLocalBackup();
+      if (res.cancelled) return;
+      await loadStats();
+      setStatusNotice(
+        `Restored ${res.documentsRestored} doc${res.documentsRestored === 1 ? '' : 's'}, ${res.pagesRestored} page${res.pagesRestored === 1 ? '' : 's'}, and ${res.foldersRestored} folder${res.foldersRestored === 1 ? '' : 's'} cleanly.`,
+      );
+    } catch (err) {
+      setErrorNotice(
+        err instanceof Error ? err.message : 'Failed restoring backup.',
+      );
+    } finally {
+      setBackupBusy(false);
+    }
   };
 
   const handleEraseAllConfirmed = async () => {
@@ -667,6 +716,55 @@ export default function SettingsScreen() {
               ? `Local Vault: ${stats.docCount} documents · ${stats.pageCount} pages · ${stats.signatureCount} signatures`
               : 'Calculating local vault usage...'}
           </Text>
+          <Text style={{ color: colors.textMuted, fontSize: scaleFont(12), lineHeight: 17 }}>
+            App updates install in place and keep your files. Save a portable backup to Downloads/CScanner before uninstalling or switching phones.
+          </Text>
+          <View style={styles.btnRow}>
+            <Pressable
+              onPress={() => void handleBackupVault()}
+              disabled={backupBusy}
+              accessibilityRole="button"
+              accessibilityLabel="Backup Vault"
+              style={[
+                styles.secondaryBtn,
+                {
+                  flex: 1,
+                  backgroundColor: colors.primarySoft,
+                  borderColor: colors.primary,
+                  opacity: backupBusy ? 0.6 : 1,
+                },
+              ]}
+            >
+              {backupBusy ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Download size={15} color={colors.primary} />
+              )}
+              <Text style={{ color: colors.primary, fontWeight: '700', fontSize: scaleFont(13) }}>
+                Backup Vault
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => void handleRestoreVault()}
+              disabled={backupBusy}
+              accessibilityRole="button"
+              accessibilityLabel="Restore Backup"
+              style={[
+                styles.secondaryBtn,
+                {
+                  flex: 1,
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.border,
+                  opacity: backupBusy ? 0.6 : 1,
+                },
+              ]}
+            >
+              <Upload size={15} color={colors.text} />
+              <Text style={{ color: colors.text, fontWeight: '700', fontSize: scaleFont(13) }}>
+                Restore Backup
+              </Text>
+            </Pressable>
+          </View>
           <View style={styles.btnRow}>
             <Pressable
               onPress={() => void handleClearCache()}

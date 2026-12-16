@@ -48,6 +48,7 @@ class CScannerMlkitModuleTest {
     assertTrue(def.asyncFunctions.containsKey("redactImage"))
     assertTrue(def.asyncFunctions.containsKey("composeExportImage"))
     assertTrue(def.asyncFunctions.containsKey("saveToDownloads"))
+    assertTrue(def.asyncFunctions.containsKey("pickBackupFile"))
     assertTrue(def.asyncFunctions.containsKey("composeIdCard"))
     assertTrue(def.asyncFunctions.containsKey("sha256File"))
     assertTrue(def.syncFunctions.containsKey("canInstallPackages"))

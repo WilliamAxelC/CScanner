@@ -4,6 +4,12 @@ All notable changes to CScanner are documented in this file using [Keep a Change
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-16
+
+### Added
+- **Local Vault Backup & Restore (`src/services/backup/`, `app/settings.tsx`, `CScannerMlkitModule.kt`)**: Added **Backup Vault** and **Restore Backup** in Settings (`Local Storage & Google Drive Sync`) to export all folders, documents, pages (original & processed images, crop/filter/OCR/annotations), saved signatures, and safe preferences into a portable `.cscanner.json` file saved directly to `Downloads/CScanner` on Android (or browser Downloads on Web) and restore non-destructively without wiping existing scans.
+- **Keep App Data on Uninstall (`plugins/withAndroidOptimize.js`, `.github/workflows/build.yml`)**: Set `android:hasFragileUserData="true"` so Android 10+ offers the **"Keep app data"** option when uninstalling.
+
 ## [1.1.2] - 2026-12-16
 
 ### Added

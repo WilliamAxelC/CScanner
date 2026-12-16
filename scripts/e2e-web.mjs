@@ -312,11 +312,38 @@ async function run() {
         .waitFor({ timeout: 10000 });
     }
 
-    console.log('10. Checking production Settings, Accessibility, App Info, Report & Privacy screens');
+    console.log('10. Checking production Settings, Backup/Restore, Accessibility, App Info, Report & Privacy screens');
     const vis = (loc) => loc.filter({ visible: true }).last();
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
     await vis(page.getByLabel('Settings')).click();
     await vis(page.getByText('APPEARANCE & ACCESSIBILITY', { exact: true })).waitFor({ timeout: 15000 });
+
+    // Local Vault Backup & Restore round-trip
+    const [backupDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20000 }),
+      vis(page.getByLabel('Backup Vault')).click(),
+    ]);
+    const backupPath = path.join(
+      tmpDir,
+      backupDownload.suggestedFilename() || 'cscanner-backup.cscanner.json',
+    );
+    await backupDownload.saveAs(backupPath);
+    const backupParsed = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+    assert(
+      backupParsed.app === 'cscanner' &&
+        backupParsed.schemaVersion === 1 &&
+        Array.isArray(backupParsed.documents) &&
+        backupParsed.documents.length === 1,
+      'Backup JSON missing expected CScanner document payload',
+    );
+    await vis(page.getByText(/Saved backup /)).waitFor({ timeout: 10000 });
+
+    const [restoreChooser] = await Promise.all([
+      page.waitForEvent('filechooser', { timeout: 15000 }),
+      vis(page.getByLabel('Restore Backup')).click(),
+    ]);
+    await restoreChooser.setFiles(backupPath);
+    await vis(page.getByText(/Restored /)).waitFor({ timeout: 15000 });
 
     // Accessibility screen
     await vis(page.getByLabel('Accessibility')).click();
@@ -329,7 +356,7 @@ async function run() {
     // App Info screen
     await vis(page.getByLabel('App Info')).click();
     await vis(page.getByText('dev.cuang.cscanner', { exact: true })).waitFor({ timeout: 10000 });
-    await vis(page.getByText('Version 1.1.2 (build 4)', { exact: true })).waitFor({ timeout: 10000 });
+    await vis(page.getByText('Version 1.1.3 (build 5)', { exact: true })).waitFor({ timeout: 10000 });
     await vis(page.getByLabel('View Diagnostics')).click();
     await vis(page.getByText(/Package ID: dev\.cuang\.cscanner/)).waitFor({ timeout: 10000 });
     await vis(page.getByLabel('Open Source Licenses')).click();

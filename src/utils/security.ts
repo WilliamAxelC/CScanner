@@ -107,12 +107,12 @@ export function sanitizeErrorMessage(raw: unknown, maxLen = 220): string {
   return clean.length > maxLen ? `${clean.slice(0, maxLen - 3)}...` : clean;
 }
 
-function clampFinite(val: unknown, min: number, max: number, fallback: number): number {
+export function clampFinite(val: unknown, min: number, max: number, fallback: number): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
   return Math.max(min, Math.min(max, val));
 }
 
-function sanitizeQuad(raw: unknown): Quad | undefined {
+export function sanitizeQuad(raw: unknown): Quad | undefined {
   if (!Array.isArray(raw) || raw.length !== 4) return undefined;
   const pts: Array<{ x: number; y: number }> = [];
   for (const item of raw) {
@@ -125,13 +125,18 @@ function sanitizeQuad(raw: unknown): Quad | undefined {
   return pts as Quad;
 }
 
-function sanitizeOcrBlocks(raw: unknown): OcrBlock[] {
+export function sanitizeOcrBlocks(raw: unknown): OcrBlock[] {
   if (!Array.isArray(raw)) return [];
   const out: OcrBlock[] = [];
   for (const b of raw.slice(0, 2000)) {
     if (!isPlainRecord(b) || typeof b.text !== 'string') continue;
+    const originalText =
+      typeof b.originalText === 'string'
+        ? b.originalText.slice(0, 1000)
+        : undefined;
     out.push({
       text: b.text.slice(0, 1000),
+      ...(originalText !== undefined ? { originalText } : {}),
       x: clampFinite(b.x, 0, 1, 0),
       y: clampFinite(b.y, 0, 1, 0),
       width: clampFinite(b.width, 0, 1, 0.05),
@@ -141,7 +146,7 @@ function sanitizeOcrBlocks(raw: unknown): OcrBlock[] {
   return out;
 }
 
-function sanitizeAnnotations(raw: unknown): Annotation[] {
+export function sanitizeAnnotations(raw: unknown): Annotation[] {
   if (!Array.isArray(raw)) return [];
   const out: Annotation[] = [];
   for (const a of raw.slice(0, 200)) {

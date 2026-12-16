@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
@@ -46,6 +47,7 @@ import kotlin.math.roundToInt
 class CScannerMlkitModule : Module() {
   companion object {
     private const val SCAN_REQUEST_CODE = 44281
+    private const val BACKUP_PICK_REQUEST_CODE = 44282
     internal const val MAX_BITMAP_DIM = 4096
     internal const val MAX_FILTER_DIM = 2400
     internal const val MAX_SCAN_PAGE_LIMIT = 50
@@ -235,6 +237,7 @@ class CScannerMlkitModule : Module() {
   }
 
   private var pendingScanPromise: Promise? = null
+  private var pendingBackupPickPromise: Promise? = null
 
   private fun getAllowedRoots(context: android.content.Context): List<File> {
     return listOfNotNull(context.filesDir, context.cacheDir)
@@ -244,6 +247,59 @@ class CScannerMlkitModule : Module() {
     Name("CScannerMlkit")
 
     OnActivityResult { _, payload ->
+      if (payload.requestCode == BACKUP_PICK_REQUEST_CODE) {
+        val promise = pendingBackupPickPromise ?: return@OnActivityResult
+        pendingBackupPickPromise = null
+        try {
+          val pickedUri = payload.data?.data
+          if (payload.resultCode != Activity.RESULT_OK || pickedUri == null) {
+            promise.resolve(mapOf("cancelled" to true))
+            return@OnActivityResult
+          }
+          val context = appContext.reactContext ?: run {
+            promise.reject("ERR_CONTEXT", "React context unavailable", null)
+            return@OnActivityResult
+          }
+          val outDir = File(context.cacheDir, "backup-imports").apply { mkdirs() }
+          val destFile = File(outDir, "${UUID.randomUUID()}.json")
+          val copied = context.contentResolver.openInputStream(pickedUri)?.use { input ->
+            FileOutputStream(destFile).use { output ->
+              copyBounded(input, output, MAX_DOWNLOAD_COPY_BYTES)
+            }
+            true
+          } ?: false
+          if (!copied || !destFile.exists()) {
+            destFile.delete()
+            promise.reject("ERR_BACKUP_READ", "Could not read selected backup file", null)
+            return@OnActivityResult
+          }
+          var displayName = "backup.json"
+          try {
+            context.contentResolver.query(pickedUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+              if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                  val name = cursor.getString(idx)
+                  if (!name.isNullOrBlank()) displayName = name
+                }
+              }
+            }
+          } catch (_: Throwable) {
+            // keep default fallback display name
+          }
+          promise.resolve(
+            mapOf(
+              "cancelled" to false,
+              "uri" to Uri.fromFile(destFile).toString(),
+              "name" to displayName
+            )
+          )
+        } catch (_: Throwable) {
+          promise.reject("ERR_BACKUP_READ", "Failed reading selected backup file", null)
+        }
+        return@OnActivityResult
+      }
+
       if (payload.requestCode != SCAN_REQUEST_CODE) return@OnActivityResult
       val promise = pendingScanPromise ?: return@OnActivityResult
       pendingScanPromise = null
@@ -304,6 +360,34 @@ class CScannerMlkitModule : Module() {
         promise.reject("ERR_SCAN_RESULT", "Failed processing scanned pages", null)
       }
     }
+
+    AsyncFunction("pickBackupFile") { promise: Promise ->
+      try {
+        val activity = appContext.currentActivity
+        if (activity == null || activity.isFinishing || activity.isDestroyed) {
+          promise.reject("ERR_NO_ACTIVITY", "Current activity is unavailable", null)
+          return@AsyncFunction
+        }
+        if (pendingBackupPickPromise != null) {
+          promise.reject("ERR_BUSY", "A file picker is already open", null)
+          return@AsyncFunction
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+          addCategory(Intent.CATEGORY_OPENABLE)
+          type = "*/*"
+          putExtra(
+            Intent.EXTRA_MIME_TYPES,
+            arrayOf("application/json", "application/octet-stream", "text/plain")
+          )
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        pendingBackupPickPromise = promise
+        activity.startActivityForResult(intent, BACKUP_PICK_REQUEST_CODE)
+      } catch (_: Throwable) {
+        pendingBackupPickPromise = null
+        promise.reject("ERR_PICKER", "Unable to open backup file picker", null)
+      }
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("scanDocument") { pageLimit: Int, galleryImportAllowed: Boolean, scannerModeStr: String, promise: Promise ->
       try {

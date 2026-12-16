@@ -2,6 +2,7 @@ import { isNativeScannerAvailable } from './index';
 
 export type {
   ComposeExportImageNativeParams,
+  PickBackupFileResult,
   ProcessImageNativeParams,
   SaveToDownloadsResult,
   ScanDocumentResult,
@@ -27,6 +28,10 @@ export async function composeExportImageNative() {
 
 export async function saveToDownloadsNative() {
   throw new Error('Native Downloads saver is not available on web');
+}
+
+export async function pickBackupFileNative() {
+  throw new Error('Native backup picker is not available on web');
 }
 
 export async function composeIdCardNative() {

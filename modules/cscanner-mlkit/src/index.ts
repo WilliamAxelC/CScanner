@@ -67,6 +67,12 @@ export interface SaveToDownloadsResult {
   fileName: string;
 }
 
+export interface PickBackupFileResult {
+  cancelled: boolean;
+  uri?: string;
+  name?: string;
+}
+
 interface CScannerMlkitNativeInterface {
   scanDocument(
     pageLimit: number,
@@ -107,6 +113,7 @@ interface CScannerMlkitNativeInterface {
     fileName: string,
     mimeType: string,
   ): Promise<SaveToDownloadsResult>;
+  pickBackupFile(): Promise<PickBackupFileResult>;
   composeIdCard(
     frontUri: string,
     backUri: string,
@@ -255,6 +262,13 @@ export async function saveToDownloadsNative(params: {
     params.fileName,
     params.mimeType,
   );
+}
+
+export async function pickBackupFileNative(): Promise<PickBackupFileResult> {
+  if (!NativeModule) {
+    throw new Error('CScannerMlkit native module is not available on this build');
+  }
+  return NativeModule.pickBackupFile();
 }
 
 export async function composeIdCardNative(params: {

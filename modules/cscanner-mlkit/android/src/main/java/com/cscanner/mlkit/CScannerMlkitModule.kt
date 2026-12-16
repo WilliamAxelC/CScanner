@@ -68,8 +68,8 @@ class CScannerMlkitModule : Module() {
       val cleaned = raw
         .replace(Regex("[/\\\\:*?\"<>|\\x00-\\x1F]"), "_")
         .replace("..", "_")
-        .trim()
-        .trim('.')
+        .replace(Regex("_+"), "_")
+        .trim('.', '_', ' ')
       val base = if (cleaned.isEmpty()) "CScanner_Document" else cleaned
       val withExt = if (base.contains('.')) base else "$base$defaultExt"
       return if (withExt.length > 120) withExt.take(120) else withExt

@@ -1,23 +1,25 @@
 # CScanner Handoff
 
 ## Last updated
-- **Date**: 2026-11-27
-- **Agent / Model**: Claude Code (Opus 5.5)
-- **Branch @ Commit**: `main` (pushed; tag `v1.1.1` @ `7bdf75d`)
+- **Date**: 2026-12-16
+- **Agent / Model**: Antigravity (Gemini 4 Neon)
+- **Branch @ Commit**: `main` @ `3f506c0` (pushed; tag `v1.1.2` @ `3f506c0`)
 
 ## Current state
-- **Version live**: `1.1.1` (`versionCode: 3`, package `dev.cuang.cscanner`, signed with CScanner's private key; APK SHA-256 `08367d21…1f5d`). Released 2026-11-27 from CI run `45951965329`. Before that 1.1.0 (`com.cscanner.app`, public debug key).
-- **1.1.1 is a new app on phones** (new package id and key), so its `version.json` was generated with `NO_IN_APP_APK=1`: no APK fields, and 1.1.0's Update button opens the download page. **Generate 1.1.2 without `NO_IN_APP_APK`** so in-app updates work again, and replace the hard-coded `releaseNotes` in `scripts/generate-download-page.mjs`.
-- **Live Web PWA**: `https://cuang.dev/projects/cscanner/` (`HTTP/2 200`, Workbox offline precache active).
+- **Version live**: `1.1.2` (`versionCode: 4`, package `dev.cuang.cscanner`, signed with CScanner's private key; APK `19,990,022` bytes / `19.1 MB`, SHA-256 `b1d570b02e4ea3cca20416fb071ed7a866c294625f8a75a5187cae8314c835b6`). Released 2026-12-16 from CI run `49727073952`.
+- **Website in-app APK updates active**: `version.json` includes the full `apk` block (`url`, `sha256`, `sizeBytes`), so existing `1.1.1+` installs update directly inside the app via `UpdateSheet.tsx` (`Settings → App Info → Check for Updates` or the Home banner).
+- **Live Web PWA**: `https://cuang.dev/projects/cscanner/` (`HTTP/2 200`, Workbox offline precache active: 23 URLs / 5.66 MB).
 - **Live APK Download & Update Feed**:
   - `https://cuang.dev/projects/cscanner/download/` (`HTTP/2 200`)
   - `https://cuang.dev/projects/cscanner/download/version.json` (`HTTP/2 200`, structured `apk` metadata)
-  - `https://cuang.dev/projects/cscanner/download/cscanner-1.1.0.apk` (`HTTP/2 200`, `19,877,120` bytes / `18.96 MB`, SHA-256 `6f9c2a57b3059b7c52a6a104dd98629655c6ee9e0b0cfb7fded1ab9e86bff558`)
-- **CI Release Build**: GitHub Actions run `45420238023` (`verify-and-web` + `android-apk`) passed:
-  - Kotlin `:cscanner-mlkit:testDebugUnitTest` passed (5 JUnit test suites including pure-JVM URI/path confinement and SHA-256 updater helpers).
-  - `arm64-v8a` only, compressed `.so`, R8 keep rules verified, `apksigner` v2 verified.
+  - `https://cuang.dev/projects/cscanner/download/cscanner-1.1.2.apk` (`HTTP/2 200`, `19,990,022` bytes / `19.1 MB`, SHA-256 `b1d570b02e4ea3cca20416fb071ed7a866c294625f8a75a5187cae8314c835b6`)
+- **CI Release Build**: GitHub Actions run `49727073952` (`verify-and-web` + `android-apk` + `release`) passed:
+  - Kotlin `:cscanner-mlkit:testDebugUnitTest` passed (6 JUnit test suites including OCR script mapping, download filename sanitization, pure-JVM URI/path confinement, and SHA-256 updater helpers).
+  - `arm64-v8a` only, compressed `.so`, R8 keep rules verified (`mlkit_vision_text_**` included), `apksigner` v2 verified, `19.1 MB` (< 35 MB threshold).
   - Android manifest verified: `allowBackup=false`, `usesCleartextTraffic=false`, `REQUEST_INSTALL_PACKAGES` present (used solely by the in-app SHA-256 + package-verified APK self-updater), zero `RECORD_AUDIO`.
-- **Production Features Shipped**:
+- **Production Features Shipped (including `1.1.2`)**:
+  - `app/doc/[id].tsx`, `src/services/pdf/shareExport.*.ts`, `CScannerMlkitModule.kt`: Single `Export` action in bottom toolbar (removed duplicate top `Export` button); replaced top button with one-tap `Save` button that saves PDFs directly to `Downloads/CScanner` on Android (`MediaStore.Downloads`) or downloads directly in the browser on Web.
+  - `app/doc/[id]/ocr.tsx`, `src/components/PageOcrReplacementOverlay.tsx`, `src/services/ocr/`: Two-mode OCR (`Text Editor` and `Replace on Image` direct replacement on the scanned image with live block editing, preview toggle, and redaction-safe JPEG/PDF burn-in) + 12 OCR languages including Auto (EN + 中文), Mandarin Simplified/Traditional, Japanese, Korean, Hindi/Devanagari, and European/SE Asian languages across Android Play Services ML Kit v2 and Web `tesseract.js`, plus CJK-aware SQLite search fallback and `Default OCR Language` in `app/settings.tsx`.
   - `app/accessibility.tsx`: Independent text scaling (`0.9`, `1.0`, `1.15`, `1.3`), High Contrast WCAG AAA palettes, Reduce Motion synced with OS preference, Confirm Before Delete toggle, live preview, Android Accessibility Settings shortcut.
   - `app/app-info.tsx`, `src/components/UpdateSheet.tsx`, `src/services/updates/`: Version/build card, once-daily automatic Android update checks (`version.json`) + dismissible update banner (`testID="update-banner"` on `app/index.tsx`), in-app APK downloader with progress bar, SHA-256 + `dev.cuang.cscanner` `versionCode` verification, `FileProvider` package-installer handoff (`modules/cscanner-mlkit/`), install-permission restart resume, vault storage breakdown, cache cleanup, sanitized diagnostics viewer/copier, and Open Source Licenses.
   - `app/report.tsx`: Bug Report / Feature Request composer opening pre-filled GitHub Issues (`https://github.com/WilliamAxelC/CScanner/issues/new`) with clipboard Markdown fallback and opt-in sanitized diagnostics preview.
@@ -26,10 +28,11 @@
   - Security remediations across PDF/JPEG redactions, Drive sync manifest validation/conflict isolation, memory-only web OAuth tokens, deep-link prototype safety, native Kotlin confinement/OOM guards, and origin nginx security headers (`SECURITY_AUDIT.md`).
 
 ## In progress
-- None. 1.1.1 is built, deployed and passes the live web E2E (10 flows).
+- None. 1.1.2 is built, deployed, and passes the live web E2E (10 flows).
 
 ## Next steps
-- Optional: test on physical Android device to exercise native ML Kit scanning, "Install unknown apps" flow, and TalkBack end-to-end.
+- Optional: test on physical Android device to exercise native ML Kit multi-language OCR (Mandarin/CJK/Latin), `Save` to `Downloads/CScanner`, direct on-image OCR replacement, and in-app update from `1.1.1` → `1.1.2`.
+- Optional: if distributing via Google Play Internal Testing, perform the one-time manual first `.aab` upload for `dev.cuang.cscanner` in Play Console and add CI `.aab` build + `publish_play.py` (note Play Store vs website APK signing keys cannot update each other in place).
 
 ## Waiting on the user
 - Repository owner optional setup: configure `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` / `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` for Google Drive OAuth.
@@ -37,7 +40,7 @@
 
 ## Build, test, deploy
 - Typecheck: `pnpm exec tsc --noEmit` (passed, 0 errors)
-- Unit tests: `pnpm test` (`vitest run`: 6 files, 32 tests passed)
+- Unit tests: `pnpm test` (`vitest run`: 7 files, 37 tests passed)
 - Web PWA export (`cuang.dev` subpath): `pnpm build:web:cuang`
 - Local Web E2E: `pnpm test:e2e` (10 flows passed, 0 console/page/request errors)
 - Live Web E2E: `E2E_URL=https://cuang.dev/projects/cscanner/ pnpm test:e2e` (10 flows passed, 0 errors)
